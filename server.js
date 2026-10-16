@@ -201,6 +201,8 @@ const server = http.createServer(async (req, res) => {
 
     send(res, 404, 'text/plain', 'Not found');
   } catch (err) {
+    // Always leave a trail — otherwise a failed write is invisible in the container log.
+    console.error(`[${new Date().toISOString()}] ${req.method} ${url.pathname} failed: ${err.message}`);
     const badInput = err instanceof SyntaxError || err.message === 'too large';
     send(res, badInput ? 400 : 500, 'text/plain', badInput ? 'Bad request' : 'Server error');
   }
@@ -209,4 +211,15 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`My Day listening on port ${PORT}, data in ${DATA_DIR}`);
   console.log(PASSWORD ? `Login required (user "${USER}", sessions last ${SESSION_DAYS} days)` : 'No password set — login disabled');
+  try {
+    fs.accessSync(DATA_DIR, fs.constants.W_OK);
+    console.log(`${DATA_DIR} is writable`);
+  } catch {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : '?';
+    console.error(
+      `ERROR: ${DATA_DIR} is NOT writable by uid ${uid} — saving will fail with HTTP 500.\n` +
+      `  On Unraid, fix it with:  chown -R ${uid === '?' ? 1000 : uid}:${uid === '?' ? 1000 : uid} ${DATA_DIR}\n` +
+      `  Or start the container as root, or set PUID/PGID to the folder's owner.`
+    );
+  }
 });

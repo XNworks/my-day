@@ -62,7 +62,7 @@ function queueRemoteSave() {
       keepalive: true
     }).then(res => {
       if (res.status === 401) toast('Signed out — reload the page to sign in again');
-      else if (!res.ok) toast('Kept on this device, but the server refused the sync');
+      else if (!res.ok) toast(`Server rejected the sync (HTTP ${res.status}) — changes are safe on this device`);
     }).catch(() => toast('Offline: changes are saved on this device only'));
   }, 400);
 }
