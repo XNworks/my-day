@@ -1,28 +1,26 @@
 <?xml version="1.0"?>
 <!--
-  Unraid Docker template for "My Day".
+  Unraid Docker template for "My Day"  (XNworks/my-day)
 
-  Before using this file, replace YOURUSER and my-day everywhere with your
-  GitHub username and repository name. The easiest way is the one-liner in the
-  README ("Custom" template in the Unraid Add Container screen), but you can
-  also drop this file into:
+  Copy this file to your Unraid server at:
       /boot/config/plugins/dockerMan/templates-user/my-my-day.xml
+  then use: Docker -> Add Container -> Template -> MyDay
 -->
 <Container version="2">
   <Name>MyDay</Name>
-  <Repository>ghcr.io/YOURUSER/my-day:latest</Repository>
-  <Registry>https://github.com/YOURUSER/my-day/pkgs/container/my-day</Registry>
+  <Repository>ghcr.io/xnworks/my-day:latest</Repository>
+  <Registry>https://github.com/XNworks/my-day/pkgs/container/my-day</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/YOURUSER/my-day/issues</Support>
-  <Project>https://github.com/YOURUSER/my-day</Project>
+  <Support>https://github.com/XNworks/my-day/issues</Support>
+  <Project>https://github.com/XNworks/my-day</Project>
   <Overview>Personal daily dashboard: to-do list, habit tracker with heatmap, calendar, hashtag notes, mood &amp; energy check-in, 789&#160;ml water bottles, a three-a-day photo journal and a countdown card. Data lives in a single JSON file on your array and syncs to every device you sign in from.</Overview>
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/YOURUSER/my-day/main/unraid/my-day.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/YOURUSER/my-day/main/icon.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/XNworks/my-day/main/unraid/my-day.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/XNworks/my-day/main/icon.svg</Icon>
   <ExtraParams/>
   <PostArgs/>
   <CPUset/>

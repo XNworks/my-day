@@ -62,17 +62,17 @@ So there is nothing to `git init`.
 
 ### 2b. Commit and push
 
-From `D:\Vibecoding\DailyDashboard`, replacing `YOURUSER` with your GitHub username:
+From `D:\Vibecoding\DailyDashboard`:
 
 ```sh
 git add -A
 git commit -m "Daily dashboard with login, photo journal and countdown"
 git branch -M main
-git remote add origin https://github.com/YOURUSER/my-day.git
+git remote add origin https://github.com/XNworks/my-day.git
 git push -u origin main
 ```
 
-If `origin` already exists, use `git remote set-url origin https://github.com/YOURUSER/my-day.git`.
+If `origin` already exists, use `git remote set-url origin https://github.com/XNworks/my-day.git`.
 
 If git asks for a password, it wants a **Personal Access Token**, not your GitHub
 password: create one at <https://github.com/settings/tokens> (classic, `repo` scope) and
@@ -83,55 +83,56 @@ paste it as the password.
 Pushing triggers `.github/workflows/docker-publish.yml`, which builds the container and
 publishes it to GitHub's container registry.
 
-1. Open your repo on GitHub → **Actions** tab.
-2. The "Build and publish image" run should go green in about a minute.
-3. Your image now lives at:
+1. Open the repo on GitHub → **Actions** tab.
+2. The "Build and publish image" run goes green in about a minute.
+3. The image now lives at:
 
    ```
-   ghcr.io/YOURUSER/my-day:latest
+   ghcr.io/xnworks/my-day:latest
    ```
 
-   It is also listed under your profile → **Packages**.
+   Note the **lowercase** owner — the registry requires it even though the GitHub
+   username is `XNworks`. Every push also gets an immutable `sha-<commit>` tag for
+   rollbacks. Both are listed under your profile → **Packages**.
 
 ---
 
 ## 3. Install on Unraid
 
-### 3a. Make the image pullable (skip if your repo is public)
+### 3a. Make the image pullable
 
-If your repository is **private**, the container image starts out private too, and Unraid
-cannot pull it without credentials.
-
-Profile picture → **Packages** → **my-day** → **Package settings** → **Change visibility**
-→ **Public**.
-
-(If you would rather keep it private, log in to the registry on the Unraid terminal first
-with a Personal Access Token:
+Already done — this package is public, so Unraid can pull it anonymously. (If you ever
+switch the repository to **private**, the image becomes private too: go to profile picture
+→ **Packages** → **my-day** → **Package settings** → **Change visibility** → **Public**, or
+otherwise log in on the Unraid terminal with a Personal Access Token:
 
 ```sh
-docker login ghcr.io -u YOURUSER
+docker login ghcr.io -u XNworks
 ```
 
-and repeat it whenever the token expires.)
+and repeat whenever the token expires.)
 
 ### 3b. Put the template on the server
 
-The template is `unraid/my-day.xml`. Replace `YOURUSER` with your GitHub username, then
-copy it into Unraid's user-templates folder.
+The template is `unraid/my-day.xml`, already set up for `XNworks/my-day`.
+Copy it into Unraid's user-templates folder.
 
-**From Windows PowerShell** (put *your* GitHub username where `octocat` is, and your
-server's name where `TOWER` is):
+**From Windows PowerShell** (adjust `TOWER` to your server's name or IP):
 
 ```powershell
-(Get-Content unraid\my-day.xml -Raw).Replace('YOURUSER', 'octocat') |
-  Set-Content -NoNewline '\\TOWER\flash\config\plugins\dockerMan\templates-user\my-my-day.xml'
+Copy-Item "D:\Vibecoding\DailyDashboard\unraid\my-day.xml" `
+  "\\TOWER\flash\config\plugins\dockerMan\templates-user\my-my-day.xml"
 ```
 
-**Or on the Unraid terminal** (again, `octocat` is the placeholder for your username):
+If your Unraid version has a **Template URL** box at the bottom of the Template
+dropdown on the Add Container page, you can paste this instead of copying the file:
 
-```sh
-sed 's/YOURUSER/octocat/g' my-day.xml > /boot/config/plugins/dockerMan/templates-user/my-my-day.xml
 ```
+https://raw.githubusercontent.com/XNworks/my-day/main/unraid/my-day.xml
+```
+
+If that option isn't there, the copy above always works — or just fill the fields in
+by hand as shown in step 3c.
 
 ### 3c. Add the container
 
@@ -160,7 +161,7 @@ docker run -d \
   -v /mnt/user/appdata/my-day:/data \
   -e APP_USER=admin \
   -e APP_PASSWORD=your-password-here \
-  ghcr.io/YOURUSER/my-day:latest
+  ghcr.io/xnworks/my-day:latest
 ```
 
 ### Environment variables
@@ -213,7 +214,7 @@ from **Settings**.
 **Force Update** on the container, or:
 
 ```sh
-docker pull ghcr.io/YOURUSER/my-day:latest
+docker pull ghcr.io/xnworks/my-day:latest
 ```
 
 ---
@@ -226,7 +227,7 @@ with no sync. Useful for a quick look on your phone; use Unraid for the real thi
 
 1. Repo → **Settings** → **Pages**.
 2. **Source:** Deploy from a branch. **Branch:** `main`, folder `/ (root)`. **Save**.
-3. Wait a minute, then open `https://YOURUSER.github.io/my-day/`.
+3. Wait a minute, then open `https://xnworks.github.io/my-day/`.
 
 ---
 

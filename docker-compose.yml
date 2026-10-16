@@ -2,7 +2,7 @@ services:
   myday:
     build: .
     # or pull the prebuilt image instead of building:
-    # image: ghcr.io/YOURUSER/my-day:latest
+    # image: ghcr.io/xnworks/my-day:latest
     container_name: myday
     restart: unless-stopped
     ports:
