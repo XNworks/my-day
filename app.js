@@ -32,14 +32,24 @@ const icon = id => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></sv
 const DEFAULTS = {
   events: [], todos: [], habits: [], notes: [], photos: {}, countdowns: [],
   priorities: {}, pomo: {}, checkins: {}, water: {}, sleep: {},
+  game: { ledger: {}, history: [], badges: {} },
   lastPrompt: '', lastNudge: '',
-  settings: { theme: 'light', accent: ACCENTS[0], city: '', units: 'C', reminders: false, dailyPrompt: true }
+  settings: { theme: 'light', accent: ACCENTS[0], city: '', units: 'C', reminders: false, dailyPrompt: true, xpGoal: 100, xpPopups: true }
 };
+
+function mergeState(saved = {}) {
+  return {
+    ...structuredClone(DEFAULTS),
+    ...saved,
+    game: { ...structuredClone(DEFAULTS.game), ...(saved.game || {}) },
+    settings: { ...DEFAULTS.settings, ...(saved.settings || {}) }
+  };
+}
 
 function load() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-  return { ...structuredClone(DEFAULTS), ...saved, settings: { ...DEFAULTS.settings, ...(saved.settings || {}) } };
+  return mergeState(saved);
 }
 let state = load();
 function save() {
@@ -73,7 +83,7 @@ async function loadRemote() {
     if (!res.ok) return;
     const data = await res.json();
     if (data && Object.keys(data).length) {
-      state = { ...structuredClone(DEFAULTS), ...data, settings: { ...DEFAULTS.settings, ...(data.settings || {}) } };
+      state = mergeState(data);
       localStorage.setItem(KEY, JSON.stringify(state));
     } else {
       queueRemoteSave();
@@ -134,6 +144,8 @@ function fillSettings() {
   $('#s-city').value = s.city;
   $('#s-reminders').checked = s.reminders;
   $('#s-prompt').checked = s.dailyPrompt;
+  $('#s-xp-goal').value = String(s.xpGoal || 100);
+  $('#s-xp-popups').checked = s.xpPopups !== false;
   $('#s-accent').innerHTML = ACCENTS.map(c =>
     `<button class="swatch ${c === s.accent ? 'on' : ''}" data-color="${c}" style="background:${c}" title="${c}" aria-label="Accent ${c}"></button>`).join('');
   renderSettingsInfo();
@@ -370,6 +382,7 @@ function pomoTick() {
     if (pomo.mode === 'focus') {
       const k = todayStr();
       state.pomo[k] = (state.pomo[k] || 0) + 25;
+      awardXP(`pomo:${k}:${state.pomo[k]}`, XP_RATES.pomo, 'Completed 25m focus session', $('#pomo-time'));
       save();
       notify('Focus session complete', 'Time for a break');
       setPomoMode('break');
@@ -564,7 +577,9 @@ async function addPhotos(files) {
   for (const file of picked) {
     if (!file.type.startsWith('image/')) { toast(`${file.name || 'That file'} is not an image`); continue; }
     try {
-      list.push({ id: uid(), src: await shrinkImage(file), ts: Date.now() });
+      const id = uid();
+      list.push({ id, src: await shrinkImage(file), ts: Date.now() });
+      awardXP(`photo:${todayStr()}:${id}`, XP_RATES.photo, 'Added daily photo', $('#photo-row'));
       added++;
     } catch {
       toast(`Could not read ${file.name || 'that image'}`);
@@ -709,6 +724,237 @@ function renderEditor() {
 
 function renderNotes() { renderSidebar(); renderEditor(); }
 
+/* ---------- Gamification ---------- */
+const XP_RATES = {
+  habit: 15,
+  todo: 15,
+  prio: 20,
+  water: 10,
+  waterGoal: 15,
+  note: 15,
+  capture: 5,
+  pomo: 30,
+  mood: 10,
+  energy: 10,
+  sleep: 10,
+  photo: 15,
+  event: 10,
+  dailyGoal: 50
+};
+const RANKS = ['Starter', 'Builder', 'Focused', 'Consistent', 'Momentum', 'Achiever', 'Master', 'Legend'];
+const BADGES = [
+  { id: 'first_points', icon: 'i-star', name: 'First Step', desc: 'Earn your first points', test: g => g.total > 0 },
+  { id: 'habit_starter', icon: 'i-repeat', name: 'Habit Builder', desc: 'Check off a habit', test: g => g.keys.some(k => k.startsWith('habit:')) },
+  { id: 'streak_7', icon: 'i-flame', name: 'Week Warrior', desc: '7-day habit streak', test: () => state.habits.some(h => streak(h) >= 7) },
+  { id: 'hydration_hero', icon: 'i-droplet', name: 'Hydration Hero', desc: 'Drink all 3 bottles in a day', test: g => g.keys.some(k => k.startsWith('water_goal:')) },
+  { id: 'task_master', icon: 'i-check', name: 'Task Crusher', desc: 'Complete 10 tasks or priorities', test: g => g.keys.filter(k => k.startsWith('todo:') || k.startsWith('prio:')).length >= 10 },
+  { id: 'writer', icon: 'i-note', name: 'Thoughtful Writer', desc: 'Write 5 notes or captures', test: g => g.keys.filter(k => k.startsWith('note:') || k.startsWith('capture:')).length >= 5 },
+  { id: 'deep_focus', icon: 'i-timer', name: 'Deep Focus', desc: 'Finish a 25m focus session', test: g => g.keys.some(k => k.startsWith('pomo:')) },
+  { id: 'daily_goal', icon: 'i-target', name: 'Goal Getter', desc: 'Hit your daily XP goal', test: g => g.keys.some(k => k.startsWith('daily_goal:')) },
+  { id: 'level_5', icon: 'i-award', name: 'Rising Star', desc: 'Reach Level 5', test: g => g.level >= 5 },
+  { id: 'century', icon: 'i-trophy', name: 'Century Club', desc: 'Earn 1,000 total XP', test: g => g.total >= 1000 }
+];
+
+function gameState() {
+  if (!state.game || typeof state.game !== 'object') state.game = { ledger: {}, history: [], badges: {} };
+  if (!state.game.ledger) state.game.ledger = {};
+  if (!Array.isArray(state.game.history)) state.game.history = [];
+  if (!state.game.badges) state.game.badges = {};
+  return state.game;
+}
+function totalXP() {
+  return Object.values(gameState().ledger).reduce((sum, e) => sum + (e.p || 0), 0);
+}
+function todayXP(includeGoalBonus = true) {
+  const k = todayStr();
+  const goalKey = `daily_goal:${k}`;
+  return Object.entries(gameState().ledger).reduce((sum, [key, e]) => {
+    if (e.d !== k) return sum;
+    if (!includeGoalBonus && key === goalKey) return sum;
+    return sum + (e.p || 0);
+  }, 0);
+}
+function xpForLevel(lvl) { return 50 * (lvl - 1) * lvl; }
+function xpLevel(total) {
+  let lvl = 1;
+  while (total >= xpForLevel(lvl + 1)) lvl++;
+  const floor = xpForLevel(lvl);
+  const ceil = xpForLevel(lvl + 1);
+  const pct = Math.min(100, Math.round(((total - floor) / (ceil - floor)) * 100));
+  const rank = RANKS[Math.min(lvl - 1, RANKS.length - 1)];
+  return { level: lvl, rank, floor, ceil, into: total - floor, span: ceil - floor, pct };
+}
+function activeStreak() {
+  const days = new Set(Object.values(gameState().ledger).map(e => e.d).filter(Boolean));
+  let d = todayStr();
+  if (!days.has(d)) d = addDays(d, -1);
+  let n = 0;
+  while (days.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+function spawnXPFloat(pts, anchorEl) {
+  if (state.settings.xpPopups === false) return;
+  const layer = $('#xp-float-layer');
+  if (!layer) return;
+  const target = (anchorEl && anchorEl.getBoundingClientRect) ? anchorEl : $('#xp-pill');
+  const rect = target ? target.getBoundingClientRect() : { left: window.innerWidth - 120, width: 80, top: 24 };
+  const el = document.createElement('div');
+  el.className = 'xp-float';
+  el.textContent = `+${pts} XP`;
+  const x = Math.min(window.innerWidth - 48, Math.max(48, rect.left + rect.width / 2));
+  const y = Math.max(12, rect.top - 4);
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 980);
+}
+
+function checkBadges() {
+  const g = gameState();
+  const total = totalXP();
+  const ctx = { total, keys: Object.keys(g.ledger), level: xpLevel(total).level };
+  BADGES.forEach(b => {
+    if (!g.badges[b.id] && b.test(ctx)) {
+      g.badges[b.id] = Date.now();
+      toast(`Badge unlocked: ${b.name}`);
+    }
+  });
+}
+
+function awardXP(key, pts, labelText, anchorEl) {
+  const g = gameState();
+  if (g.ledger[key]) return false;
+  const before = xpLevel(totalXP()).level;
+  g.ledger[key] = { p: pts, d: todayStr(), l: labelText };
+  g.history.unshift({ l: labelText, p: pts, ts: Date.now() });
+  if (g.history.length > 25) g.history.length = 25;
+
+  spawnXPFloat(pts, anchorEl);
+  const pill = $('#xp-pill');
+  if (pill) {
+    pill.classList.remove('bump');
+    void pill.offsetWidth;
+    pill.classList.add('bump');
+    setTimeout(() => pill.classList.remove('bump'), 220);
+  }
+
+  const goal = Number(state.settings.xpGoal) || 100;
+  const goalKey = `daily_goal:${todayStr()}`;
+  if (!g.ledger[goalKey] && todayXP(false) >= goal) {
+    g.ledger[goalKey] = { p: XP_RATES.dailyGoal, d: todayStr(), l: 'Daily XP goal reached!' };
+    g.history.unshift({ l: 'Daily XP goal reached!', p: XP_RATES.dailyGoal, ts: Date.now() });
+    if (g.history.length > 25) g.history.length = 25;
+    toast(`Daily goal reached! +${XP_RATES.dailyGoal} bonus XP`);
+  }
+
+  const after = xpLevel(totalXP());
+  if (after.level > before) {
+    toast(`Level Up! Level ${after.level} — ${after.rank}`);
+  }
+  checkBadges();
+  renderXP();
+  return true;
+}
+
+function revokeXP(key) {
+  const g = gameState();
+  if (!g.ledger[key]) return false;
+  delete g.ledger[key];
+  const goal = Number(state.settings.xpGoal) || 100;
+  const goalKey = `daily_goal:${todayStr()}`;
+  if (g.ledger[goalKey] && todayXP(false) < goal) {
+    delete g.ledger[goalKey];
+  }
+  renderXP();
+  return true;
+}
+
+function renderXP() {
+  const total = totalXP();
+  const lvl = xpLevel(total);
+  const todayPts = todayXP();
+  const goal = Number(state.settings.xpGoal) || 100;
+  if ($('#xp-lvl')) $('#xp-lvl').textContent = `Lv. ${lvl.level}`;
+  if ($('#xp-bar-fill')) $('#xp-bar-fill').style.width = `${lvl.pct}%`;
+  if ($('#xp-pts')) $('#xp-pts').textContent = `${total.toLocaleString()} XP`;
+  if ($('#xp-pill')) $('#xp-pill').title = `${lvl.rank} · Today: ${todayPts}/${goal} XP`;
+  if ($('#xp-modal') && !$('#xp-modal').hidden) renderXPModal();
+}
+
+function renderXPModal() {
+  const g = gameState();
+  const total = totalXP();
+  const lvl = xpLevel(total);
+  const todayPts = todayXP();
+  const goal = Number(state.settings.xpGoal) || 100;
+  const goalPct = Math.min(100, Math.round((todayPts / goal) * 100));
+  const streakDays = activeStreak();
+  const unlockedCount = BADGES.filter(b => g.badges[b.id]).length;
+
+  $('#xp-modal-body').innerHTML = `
+    <div class="xp-hero">
+      <div class="xp-stat">
+        <div class="xp-stat-top">
+          <span class="xp-stat-label">Level ${lvl.level} · ${esc(lvl.rank)}</span>
+          <span class="xp-stat-big">${total.toLocaleString()} XP</span>
+        </div>
+        <div class="xp-prog"><i style="width:${lvl.pct}%"></i></div>
+        <div class="xp-stat-sub">${lvl.into} / ${lvl.span} XP to Level ${lvl.level + 1}</div>
+      </div>
+      <div class="xp-stat">
+        <div class="xp-stat-top">
+          <span class="xp-stat-label">Today's Goal</span>
+          <span class="xp-stat-big">${todayPts} / ${goal}</span>
+        </div>
+        <div class="xp-prog good"><i style="width:${goalPct}%"></i></div>
+        <div class="xp-stat-sub">${todayPts >= goal ? 'Goal reached (+50 bonus XP!)' : `${goal - todayPts} XP left`} · ${streakDays}d streak</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="xp-sec-title">How to earn points</div>
+      <div class="xp-rates">
+        <span class="xp-rate">Habit <b>+${XP_RATES.habit}+</b></span>
+        <span class="xp-rate">To-do <b>+${XP_RATES.todo}</b></span>
+        <span class="xp-rate">Top 3 <b>+${XP_RATES.prio}</b></span>
+        <span class="xp-rate">Water <b>+${XP_RATES.water}</b></span>
+        <span class="xp-rate">Note <b>+${XP_RATES.note}</b></span>
+        <span class="xp-rate">Capture <b>+${XP_RATES.capture}</b></span>
+        <span class="xp-rate">Focus 25m <b>+${XP_RATES.pomo}</b></span>
+        <span class="xp-rate">Wellness <b>+${XP_RATES.mood}</b></span>
+        <span class="xp-rate">Photo <b>+${XP_RATES.photo}</b></span>
+      </div>
+    </div>
+
+    <div>
+      <div class="xp-sec-title">Achievements (${unlockedCount}/${BADGES.length})</div>
+      <div class="badge-grid">
+        ${BADGES.map(b => {
+          const on = !!g.badges[b.id];
+          return `<div class="badge ${on ? 'on' : 'off'}">
+            ${icon(b.icon)}
+            <div class="badge-info"><strong>${esc(b.name)}</strong><span>${esc(b.desc)}</span></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div>
+      <div class="xp-sec-title">Recent activity</div>
+      <div class="xp-log">
+        ${g.history.length
+          ? g.history.slice(0, 12).map(h => `
+            <div class="xp-log-row">
+              <span class="xp-log-txt">${esc(h.l)}</span>
+              <span class="xp-log-val">+${h.p} XP</span>
+            </div>`).join('')
+          : `<p class="muted">Complete a habit, task, note, or water bottle to start earning XP.</p>`}
+      </div>
+    </div>
+  `;
+}
+
 /* ---------- Render all ---------- */
 function renderAll() {
   renderCalendar();
@@ -722,6 +968,7 @@ function renderAll() {
   renderChart();
   renderHeat();
   renderNotes();
+  renderXP();
 }
 
 /* ---------- Calendar events ---------- */
@@ -757,7 +1004,9 @@ $('#ev-form').addEventListener('submit', e => {
   const start = $('#ev-start').value, end = $('#ev-end').value;
   if (!title) return;
   if (toMin(end) <= toMin(start)) { alert('End time must be after start time.'); return; }
-  state.events.push({ id: uid(), date: viewDate, title, start, end });
+  const id = uid();
+  state.events.push({ id, date: viewDate, title, start, end });
+  awardXP(`event:${id}`, XP_RATES.event, `Scheduled "${title}"`, $('#ev-form'));
   save();
   $('#ev-title').value = '';
   renderCalendar();
@@ -771,7 +1020,12 @@ $('#focus-list').addEventListener('input', e => {
 });
 $('#focus-list').addEventListener('change', e => {
   if (!e.target.matches('.prio-done')) return;
-  todayPriorities()[+e.target.dataset.i].done = e.target.checked;
+  const idx = +e.target.dataset.i;
+  const item = todayPriorities()[idx];
+  item.done = e.target.checked;
+  const key = `prio:${todayStr()}:${idx}`;
+  if (item.done) awardXP(key, XP_RATES.prio, item.text ? `Priority: ${item.text}` : `Completed priority #${idx + 1}`, e.target);
+  else revokeXP(key);
   save(); renderPriorities();
 });
 
@@ -798,7 +1052,11 @@ $('#todo-list').addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   if (el.dataset.act === 'toggle') {
-    state.todos.find(x => x.id === el.dataset.id).done = el.checked;
+    const todo = state.todos.find(x => x.id === el.dataset.id);
+    todo.done = el.checked;
+    const key = `todo:${todo.id}`;
+    if (todo.done) awardXP(key, XP_RATES.todo, `Completed "${todo.text}"`, el);
+    else revokeXP(key);
   }
   if (el.dataset.act === 'del-todo') {
     state.todos = state.todos.filter(x => x.id !== el.dataset.id);
@@ -826,7 +1084,17 @@ $('#habit-list').addEventListener('click', e => {
   const h = state.habits.find(x => x.id === el.dataset.id);
   if (el.dataset.act === 'habit') {
     const today = todayStr();
-    h.days = h.days.includes(today) ? h.days.filter(d => d !== today) : [...h.days, today];
+    const adding = !h.days.includes(today);
+    h.days = adding ? [...h.days, today] : h.days.filter(d => d !== today);
+    const key = `habit:${h.id}:${today}`;
+    if (adding) {
+      const s = streak(h);
+      const bonus = Math.min(15, Math.max(0, s - 1) * 2);
+      const pts = XP_RATES.habit + bonus;
+      awardXP(key, pts, bonus ? `Habit "${h.name}" (${s}d streak)` : `Habit "${h.name}"`, el);
+    } else {
+      revokeXP(key);
+    }
   }
   if (el.dataset.act === 'del-habit') {
     if (!confirm(`Delete habit "${h.name}"?`)) return;
@@ -841,7 +1109,16 @@ $('#heat-body').addEventListener('click', e => {
   if (!sq) return;
   const h = state.habits.find(x => x.id === sq.dataset.habit);
   const d = sq.dataset.date;
-  h.days = h.days.includes(d) ? h.days.filter(x => x !== d) : [...h.days, d];
+  const adding = !h.days.includes(d);
+  h.days = adding ? [...h.days, d] : h.days.filter(x => x !== d);
+  const key = `habit:${h.id}:${d}`;
+  if (adding && d === todayStr()) {
+    const s = streak(h);
+    const bonus = Math.min(15, Math.max(0, s - 1) * 2);
+    awardXP(key, XP_RATES.habit + bonus, `Habit "${h.name}"`, sq);
+  } else if (!adding) {
+    revokeXP(key);
+  }
   save(); renderHabits(); renderHeat();
 });
 
@@ -849,14 +1126,29 @@ $('#heat-body').addEventListener('click', e => {
 $('#water').addEventListener('click', e => {
   const b = e.target.closest('[data-n]');
   if (!b) return;
-  const k = todayStr(), n = +b.dataset.n, w = Math.min(state.water[k] || 0, BOTTLES);
-  state.water[k] = w === n ? n - 1 : n;
+  const k = todayStr(), n = +b.dataset.n, prev = Math.min(state.water[k] || 0, BOTTLES);
+  const next = prev === n ? n - 1 : n;
+  state.water[k] = next;
+  for (let i = 1; i <= BOTTLES; i++) {
+    const key = `water:${k}:${i}`;
+    if (i <= next) awardXP(key, XP_RATES.water, `Drank water bottle ${i}/${BOTTLES}`, b);
+    else revokeXP(key);
+  }
+  const goalKey = `water_goal:${k}`;
+  if (next >= BOTTLES) awardXP(goalKey, XP_RATES.waterGoal, 'Hydration goal complete!', b);
+  else revokeXP(goalKey);
   save(); renderWellness();
 });
 $('#sleep').addEventListener('change', e => {
   const k = todayStr();
-  if (e.target.value === '') delete state.sleep[k];
-  else state.sleep[k] = +e.target.value;
+  const key = `sleep:${k}`;
+  if (e.target.value === '') {
+    delete state.sleep[k];
+    revokeXP(key);
+  } else {
+    state.sleep[k] = +e.target.value;
+    awardXP(key, XP_RATES.sleep, 'Logged sleep', e.target);
+  }
   save();
 });
 $('#mood').addEventListener('click', e => {
@@ -866,11 +1158,15 @@ $('#mood').addEventListener('click', e => {
   const c = state.checkins[k] ||= {};
   const v = +b.dataset.mood;
   c.mood = c.mood === v ? undefined : v;
+  const key = `mood:${k}`;
+  if (c.mood != null) awardXP(key, XP_RATES.mood, 'Logged mood check-in', b);
+  else revokeXP(key);
   save(); renderWellness(); renderChart();
 });
 $('#energy').addEventListener('input', e => {
   const k = todayStr();
   state.checkins[k] = { ...(state.checkins[k] || {}), energy: +e.target.value };
+  awardXP(`energy:${k}`, XP_RATES.energy, 'Logged energy level', e.target);
   save();
   $('#energy-val').textContent = `${e.target.value}/5`;
   renderChart();
@@ -884,16 +1180,24 @@ $('#note-new').onclick = () => {
   save(); renderNotes();
   $('#n-title').focus();
 };
+function checkNoteXP(n, anchorEl) {
+  if (!n) return;
+  const len = `${n.title || ''}${n.body || ''}`.replace(/\s+/g, '').length;
+  if (len >= 10) awardXP(`note:${n.id}`, XP_RATES.note, n.title ? `Note: ${n.title}` : 'Wrote a note', anchorEl);
+}
+
 $('#n-delete').onclick = () => {
   const n = currentNote();
   if (!n || !confirm(`Delete "${n.title || 'Untitled'}"?`)) return;
   state.notes = state.notes.filter(x => x.id !== n.id);
+  revokeXP(`note:${n.id}`);
   noteId = null;
   save(); renderNotes();
 };
 $('#n-title').addEventListener('input', e => {
   const n = currentNote(); if (!n) return;
   n.title = e.target.value; n.updated = Date.now();
+  checkNoteXP(n, e.target);
   save(); renderSidebar();
 });
 $('#n-tags').addEventListener('input', e => {
@@ -905,6 +1209,7 @@ $('#n-tags').addEventListener('input', e => {
 $('#n-body').addEventListener('input', e => {
   const n = currentNote(); if (!n) return;
   n.body = e.target.value; n.updated = Date.now();
+  checkNoteXP(n, e.target);
   save(); renderSidebar();
 });
 $('#n-search').addEventListener('input', renderSidebar);
@@ -925,7 +1230,9 @@ $('#capture-form').addEventListener('submit', e => {
   e.preventDefault();
   const text = $('#capture-input').value.trim();
   if (!text) return;
-  state.notes.push({ id: uid(), title: text.slice(0, 60), body: text, tags: ['inbox'], updated: Date.now() });
+  const id = uid();
+  state.notes.push({ id, title: text.slice(0, 60), body: text, tags: ['inbox'], updated: Date.now() });
+  awardXP(`capture:${id}`, XP_RATES.capture, 'Quick capture to Inbox', $('#capture-form'));
   save();
   $('#capture-input').value = '';
   renderSidebar();
@@ -1031,6 +1338,16 @@ $('#s-reminders').onchange = e => {
   saveSettings();
 };
 $('#s-prompt').onchange = e => { state.settings.dailyPrompt = e.target.checked; saveSettings(); };
+$('#s-xp-goal').onchange = e => { state.settings.xpGoal = +e.target.value || 100; saveSettings(); renderXP(); };
+$('#s-xp-popups').onchange = e => { state.settings.xpPopups = e.target.checked; saveSettings(); };
+
+/* ---------- XP modal events ---------- */
+$('#xp-pill').onclick = () => { renderXPModal(); $('#xp-modal').hidden = false; };
+$('#xp-close').onclick = () => { $('#xp-modal').hidden = true; };
+$('#xp-modal').addEventListener('click', e => { if (e.target.id === 'xp-modal') $('#xp-modal').hidden = true; });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#xp-modal').hidden) $('#xp-modal').hidden = true;
+});
 $('#s-photos-clear').onclick = () => {
   const total = photoCount();
   if (!total) { toast('No photos to delete'); return; }
@@ -1056,7 +1373,7 @@ $('#import-file').addEventListener('change', async e => {
   try {
     const data = JSON.parse(await file.text());
     if (!data || typeof data !== 'object') throw new Error();
-    state = { ...structuredClone(DEFAULTS), ...data, settings: { ...DEFAULTS.settings, ...(data.settings || {}) } };
+    state = mergeState(data);
     save(); applySettings(); renderAll(); fillSettings(); loadWeather();
     toast('Backup imported');
   } catch {

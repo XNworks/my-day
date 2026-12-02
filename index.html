@@ -64,6 +64,9 @@
   <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
   <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></symbol>
   <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4A2 2 0 0 0 7 17.8V22"/><path d="M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4A2 2 0 0 0 17 6.2V2"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+  <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
 </svg>
 
 <div class="wrap">
@@ -82,6 +85,11 @@
         <svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg>
         <input id="capture-input" placeholder="Quick capture to Inbox…" autocomplete="off" aria-label="Quick capture to Inbox">
       </form>
+      <button class="xp-pill" id="xp-pill" type="button" title="View points, level &amp; achievements" aria-label="View points, level and achievements">
+        <span class="xp-lvl" id="xp-lvl">Lv. 1</span>
+        <span class="xp-bar" aria-hidden="true"><i id="xp-bar-fill"></i></span>
+        <span class="xp-pts" id="xp-pts">0 XP</span>
+      </button>
       <div class="clock" id="clock" aria-live="off"></div>
       <button class="btn icon-only" id="settings-btn" title="Settings" aria-label="Open settings">
         <svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg>
@@ -324,6 +332,15 @@
     </label>
     <label class="check"><input type="checkbox" id="s-reminders"> <span>Reminders for upcoming events and an evening habit nudge</span></label>
     <label class="check"><input type="checkbox" id="s-prompt"> <span>Add a daily journal prompt to Notes</span></label>
+    <label for="s-xp-goal">Daily XP goal
+      <select id="s-xp-goal">
+        <option value="50">50 XP (Light)</option>
+        <option value="100">100 XP (Balanced)</option>
+        <option value="150">150 XP (Ambitious)</option>
+        <option value="200">200 XP (Intense)</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="s-xp-popups"> <span>Show floating XP popups when earning points</span></label>
     <fieldset class="fieldset">
       <legend>Daily photos</legend>
       <p class="muted" id="s-photo-info"></p>
@@ -349,7 +366,19 @@
   </div>
 </div>
 
+<!-- Progress & Rewards -->
+<div class="modal" id="xp-modal" hidden>
+  <div class="modal-box xp-modal-box" role="dialog" aria-modal="true" aria-labelledby="h-xp">
+    <div class="card-head">
+      <h2 id="h-xp"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg>Progress &amp; Points</h2>
+      <button class="btn ghost icon-only" id="xp-close" aria-label="Close progress"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="xp-modal-body"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="xp-float-layer" id="xp-float-layer" aria-hidden="true"></div>
 
 <script src="app.js"></script>
 </body>

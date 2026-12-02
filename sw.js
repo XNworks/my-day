@@ -1,4 +1,4 @@
-const CACHE = 'myday-v6';
+const CACHE = 'myday-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', event => {
